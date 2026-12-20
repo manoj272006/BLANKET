@@ -20,7 +20,7 @@
      4. S3 → `blanketrun-uploads-dev-976725466084` (`donations/` & `proofs/`)
      5. Cognito → User Pools (`ap-south-1_W5GwVkj1i`)
 2. **Safety check:** Never show IAM access keys, passwords, or `.env` files on screen.
-3. **Easiest recording method:** Record **4 short clips** (40s each) using **Windows `Win + G` (Xbox Game Bar)** or **OBS Studio**, then stitch them together in **Microsoft Clipchamp** (built into Windows 11).
+3. **Easiest recording method:** Record with **OBS Studio (Display Capture)** so switching Chrome windows works seamlessly — or record **each window as a separate short clip** and stitch them together in **Microsoft Clipchamp** (built into Windows 11). *(Note: Windows `Win + G` Xbox Game Bar only records a single window and stops/omits footage when switching windows.)*
 
 ---
 
@@ -31,7 +31,7 @@
   - *Say:* "Hi, we're Team Code Titans with BlanketRun — a serverless winter aid coordinator on AWS that replaces messy spreadsheets with verified, concurrency-safe blanket deliveries."
 - **0:12–0:42** — **Window 1 (Donor → Create Donation)**
   - *Click:* Open live camera → show **GPS Locked** badge → click **Capture Photo** (point out watermarked timestamp + GPS coords) → click **Submit Donation**.
-  - *Say:* "Donors can't upload old gallery photos. Every donation requires a live camera capture with mandatory GPS coordinates stamped permanently onto the image and enforced server-side before saving to private S3."
+  - *Say:* "In the UI, gallery uploads are disabled — donors capture via the live camera with mandatory GPS coordinates stamped onto the image. The API enforces that every submission includes a photo and GPS coordinates before storing privately in S3."
 
 ### Clip 2 — Coordinator Review, Multi-Hub Stock & Atomic Allocation (`0:42 – 1:25`)
 - **0:42–1:00** — **Window 2 (Admin → Donations → Review)**
