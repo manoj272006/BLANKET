@@ -2,6 +2,15 @@ import { useRef, useState } from 'react';
 import { Award, CheckCircle2, Download, MapPin, Printer, ShieldCheck, X } from 'lucide-react';
 import { formatDateTime } from '../utils/format';
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -180,7 +189,18 @@ export default function ImpactCertificateModal({ open, onClose, donation }) {
   const handlePrint = () => {
     const win = window.open('', '_blank', 'width=900,height=700');
     if (!win) return;
-    win.document.write(`<!doctype html><html><head><title>BlanketRun Impact Certificate - ${donation.donation_id}</title>
+    const safeOrigin = escapeHtml(window.location.origin);
+    const safeId = escapeHtml(donation.donation_id);
+    const safeDonor = escapeHtml(donation.donor_name || 'Generous Donor');
+    const safeQty = escapeHtml(donation.quantity);
+    const safeCategory = escapeHtml(donation.category);
+    const safeCondition = escapeHtml(donation.condition);
+    const safeShelter = escapeHtml(shelterLabel);
+    const safeDelivered = escapeHtml(deliveredLabel);
+    const safeVerification = escapeHtml(
+      gpsText || (donation.shelter_confirmed_at ? 'Confirmed by Shelter' : 'Verified Delivery')
+    );
+    win.document.write(`<!doctype html><html><head><title>BlanketRun Impact Certificate - ${safeId}</title>
       <style>
         body { font-family: system-ui, -apple-system, sans-serif; background: #FAF5EC; margin: 0; padding: 32px; color: #1A241E; }
         .frame { max-width: 820px; margin: 0 auto; background: #fff; border: 6px solid #1B4332; border-radius: 20px; padding: 14px; }
@@ -200,19 +220,19 @@ export default function ImpactCertificateModal({ open, onClose, donation }) {
         @media print { body { background: #fff; padding: 0; } .frame { border-width: 5px; } }
       </style></head><body>
       <div class="frame"><div class="inner">
-        <div class="brand"><img src="${window.location.origin}/icon-512.png" alt="BlanketRun" /><span>Blanket<b>Run</b></span></div>
+        <div class="brand"><img src="${safeOrigin}/icon-512.png" alt="BlanketRun" /><span>Blanket<b>Run</b></span></div>
         <div class="kicker">Certificate of Winter Aid Impact</div>
         <h1>Impact Certificate</h1>
         <p>This certifies that</p>
-        <div class="donor">${String(donation.donor_name || 'Generous Donor').replace(/[<>&]/g, '')}</div>
+        <div class="donor">${safeDonor}</div>
         <p>donated</p>
-        <div class="item">${donation.quantity} × ${String(donation.category).replace(/[<>&]/g, '')} (${String(donation.condition).replace(/[<>&]/g, '')})</div>
+        <div class="item">${safeQty} × ${safeCategory} (${safeCondition})</div>
         <p>delivered to</p>
-        <div class="shelter">${shelterLabel.replace(/[<>&]/g, '')}</div>
+        <div class="shelter">${safeShelter}</div>
         <div class="meta">
-          <div>REFERENCE ID<strong>${donation.donation_id}</strong></div>
-          <div>DELIVERED ON<strong>${deliveredLabel}</strong></div>
-          <div>VERIFICATION<strong>${gpsText || (donation.shelter_confirmed_at ? 'Confirmed by Shelter' : 'Verified Delivery')}</strong></div>
+          <div>REFERENCE ID<strong>${safeId}</strong></div>
+          <div>DELIVERED ON<strong>${safeDelivered}</strong></div>
+          <div>VERIFICATION<strong>${safeVerification}</strong></div>
         </div>
         <div class="foot">Every Blanket Counts. Every Delivery Matters. · BlanketRun (AWS Winter Hacks 2026)</div>
       </div></div>

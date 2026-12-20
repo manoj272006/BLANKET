@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any, Dict
 
@@ -200,6 +201,10 @@ def handle_update_task_status(task_id: str, event: Dict[str, Any], user: Dict[st
     new_status = require_enum(body, "status", TASK_STATUSES)
     note = optional_str(body, "note", max_len=300)
     proof_key = validate_proof_key(body.get("proof_image_key"))
+    if proof_key:
+        safe_task = re.sub(r"[^A-Za-z0-9_\-.]", "", task_id)[:40] or "task"
+        if not proof_key.startswith(f"proofs/{safe_task}/"):
+            raise ForbiddenError("Proof photo key does not belong to this task.")
     geo_tag = None
     if new_status in {"Collected", "Delivered"}:
         if not proof_key:

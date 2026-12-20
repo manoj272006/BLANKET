@@ -147,3 +147,60 @@ def test_mid_route_cancellation_returns_stock_atomically(store, actors):
     assert edit_ok["status"] == 200
     assert edit_ok["body"]["data"]["quantity"] == 4
     assert edit_ok["body"]["data"]["urgency"] == "Medium"
+
+
+def test_security_regression_fixes(store, actors):
+    # 1. Donor 2 cannot attach Donor 1's S3 donation photo key (IDOR prevention)
+    idor_img = invoke(
+        "POST",
+        "/donations",
+        token=actors["donor2"]["token"],
+        body={
+            "category": "Blankets",
+            "quantity": 2,
+            "condition": "Good",
+            "pickup_address": "10 Valid Street",
+            "image_keys": ["donations/usr_donor_1/stolen.jpg"],
+            "geo_tag": {"lat": 13.08, "lng": 80.27, "accuracy_m": 10},
+        },
+    )
+    assert idor_img["status"] == 403
+
+    # 2. Volunteer cannot attach a proof photo key belonging to another task
+    t = invoke(
+        "POST",
+        "/tasks",
+        token=actors["admin"]["token"],
+        body={
+            "title": "Legit Pickup",
+            "task_type": "Pickup",
+            "category": "Blankets",
+            "quantity": 3,
+            "pickup_address": "10 North Rd",
+            "dropoff_address": "Central Winter Hub",
+        },
+    )["body"]["data"]
+    tid = t["task_id"]
+    invoke("POST", f"/tasks/{tid}/claim", token=actors["vol1"]["token"])
+    bad_proof = invoke(
+        "PATCH",
+        f"/tasks/{tid}/status",
+        token=actors["vol1"]["token"],
+        body={
+            "status": "Collected",
+            "proof_image_key": "proofs/tsk_other_task/pickup_fake.jpg",
+            "geo_tag": {"lat": 13.08, "lng": 80.27, "accuracy_m": 10},
+        },
+    )
+    assert bad_proof["status"] == 403
+
+    # 3. Admin cannot disable or demote themselves
+    admin_id = actors["admin"]["user"]["user_id"]
+    assert invoke("PATCH", f"/admin/users/{admin_id}", token=actors["admin"]["token"], body={"status": "Disabled"})["status"] == 409
+    assert invoke("PATCH", f"/admin/users/{admin_id}", token=actors["admin"]["token"], body={"role": "DONOR"})["status"] == 409
+
+    # 4. Shelter cannot blank out required name / city / address fields
+    shelter_id = store.list_shelters(owner_id=actors["shelter"]["user"]["user_id"])[0]["shelter_id"]
+    assert invoke("PATCH", f"/shelters/{shelter_id}", token=actors["shelter"]["token"], body={"name": ""})["status"] == 400
+    assert invoke("PATCH", f"/shelters/{shelter_id}", token=actors["shelter"]["token"], body={"city": ""})["status"] == 400
+    assert invoke("PATCH", f"/shelters/{shelter_id}", token=actors["shelter"]["token"], body={"address": "a"})["status"] == 400

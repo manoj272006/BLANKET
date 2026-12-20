@@ -93,7 +93,13 @@ def handle_update_shelter(shelter_id: str, event: Dict[str, Any], user: Dict[str
 
     body = parse_json_body(event)
     updates: Dict[str, Any] = {}
-    for field in ("name", "contact_person", "address", "city", "notes"):
+    if "name" in body:
+        updates["name"] = require_str(body, "name", min_len=2, max_len=160, label="Shelter name")
+    if "address" in body:
+        updates["address"] = require_str(body, "address", min_len=5, max_len=300, label="Address")
+    if "city" in body:
+        updates["city"] = require_str(body, "city", min_len=2, max_len=100, label="City")
+    for field in ("contact_person", "notes"):
         if field in body:
             updates[field] = optional_str(body, field, max_len=300)
     if "phone" in body:

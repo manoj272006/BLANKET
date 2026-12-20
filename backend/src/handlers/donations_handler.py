@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any, Dict, List
 
@@ -61,6 +62,11 @@ def handle_create_donation(event: Dict[str, Any], user: Dict[str, Any], store: A
     image_keys = validate_image_keys(body.get("image_keys"))
     if not image_keys:
         raise ValidationError("A live geo-tagged camera photo is required to submit a donation.")
+    if user["role"] != ROLE_ADMIN:
+        safe_owner = re.sub(r"[^A-Za-z0-9_\-.]", "", user["user_id"])[:40] or "donor"
+        expected_prefix = f"donations/{safe_owner}/"
+        if any(not k.startswith(expected_prefix) for k in image_keys):
+            raise ForbiddenError("You can only attach donation photos uploaded by your own account.")
     geo_tag = require_geo_tag(body.get("geo_tag"), label="Donation photo GPS geo-tag")
 
     now = utc_now_iso()

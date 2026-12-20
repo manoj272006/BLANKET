@@ -5,10 +5,13 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, Dict
 
+import boto3
+from botocore.exceptions import ClientError
+
 from audit import record_activity
 from auth import require_role
-from config import ALL_ROLES, ROLE_ADMIN, ROLE_DONOR, ROLE_SHELTER, ROLE_VOLUNTEER
-from responses import NotFoundError, ValidationError, ok, paginate_list, parse_json_body, parse_pagination
+from config import ALL_ROLES, AWS_REGION, COGNITO_USER_POOL_ID, LOCAL_DEV_MODE, ROLE_ADMIN, ROLE_DONOR, ROLE_SHELTER, ROLE_VOLUNTEER
+from responses import ApiError, ConflictError, NotFoundError, ValidationError, ok, paginate_list, parse_json_body, parse_pagination
 from validation import require_enum, validate_safe_id
 
 
@@ -134,6 +137,39 @@ def handle_admin_update_user_status(target_user_id: str, event: Dict[str, Any], 
         updates["role"] = require_enum(body, "role", ALL_ROLES)
     if not updates:
         raise ValidationError("Provide 'status' or 'role' to update.")
+
+    if target_user_id == user["user_id"]:
+        if updates.get("status") == "Disabled":
+            raise ConflictError("You cannot disable your own administrator account.")
+        if "role" in updates and updates["role"] != ROLE_ADMIN:
+            raise ConflictError("You cannot remove your own ADMIN role.")
+
+    # Keep Amazon Cognito groups in sync so demoting an ADMIN actually takes effect
+    if "role" in updates and not LOCAL_DEV_MODE and COGNITO_USER_POOL_ID:
+        new_role = updates["role"]
+        cognito_username = target.get("email") or target_user_id
+        cognito = boto3.client("cognito-idp", region_name=AWS_REGION)
+        try:
+            existing = cognito.admin_list_groups_for_user(
+                UserPoolId=COGNITO_USER_POOL_ID,
+                Username=cognito_username,
+            ).get("Groups", [])
+            existing_names = {g.get("GroupName") for g in existing}
+            if new_role not in existing_names:
+                cognito.admin_add_user_to_group(
+                    UserPoolId=COGNITO_USER_POOL_ID,
+                    Username=cognito_username,
+                    GroupName=new_role,
+                )
+            for grp in existing_names:
+                if grp in ALL_ROLES and grp != new_role:
+                    cognito.admin_remove_user_from_group(
+                        UserPoolId=COGNITO_USER_POOL_ID,
+                        Username=cognito_username,
+                        GroupName=grp,
+                    )
+        except ClientError as exc:
+            raise ApiError("Could not sync user role with Cognito. Please try again.", status_code=502) from exc
 
     updated = store.update_user(target_user_id, updates)
     record_activity(
