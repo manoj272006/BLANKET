@@ -397,7 +397,7 @@ class DynamoStore:
                     "TableName": DONATIONS_TABLE,
                     "Key": _to_ddb_item({"donation_id": donation_id}),
                     "UpdateExpression": "SET #s = :new_s, #inv = :inv_id, #u = :now",
-                    "ConditionExpression": "attribute_exists(donation_id) AND #s = :exp_s",
+                    "ConditionExpression": "attribute_exists(donation_id) AND #s = :exp_s AND attribute_not_exists(#inv)",
                     "ExpressionAttributeNames": {"#s": "status", "#inv": "inventory_id", "#u": "updated_at"},
                     "ExpressionAttributeValues": _to_ddb_item({
                         ":new_s": new_status,
@@ -997,6 +997,8 @@ class MemoryDynamoStore:
             donation = self.donations.get(donation_id)
             if not donation or donation.get("status") != expected_status:
                 raise ConflictError("Could not move donation into inventory due to concurrent update.")
+            if donation.get("inventory_id"):
+                raise ConflictError("Donation has already been received into inventory.")
             now = utc_now_iso()
             if is_new_inventory:
                 if inventory_item["inventory_id"] in self.inventory:
@@ -1069,6 +1071,9 @@ class MemoryDynamoStore:
             dlv = self.deliveries.get(delivery_id)
             if not dlv or dlv.get("status") != expected_delivery_status:
                 raise ConflictError("Could not cancel delivery: status changed concurrently.")
+            task = self.tasks.get(task_id) if task_id else None
+            if task and task.get("status") == "Delivered":
+                raise ConflictError("Cannot cancel a delivery whose task is already Delivered.")
             if inventory_id and quantity > 0:
                 inv = self.inventory.get(inventory_id)
                 if not inv or int(inv.get("allocated_quantity", 0)) < quantity:
@@ -1087,10 +1092,7 @@ class MemoryDynamoStore:
                 req["fulfilled_quantity"] = max(0, new_fulfilled_qty)
                 req["status"] = new_request_status
                 req["updated_at"] = now
-            if task_id and task_id in self.tasks:
-                task = self.tasks[task_id]
-                if task.get("status") == "Delivered":
-                    raise ConflictError("Cannot cancel a delivery whose task is already Delivered.")
+            if task:
                 task["status"] = "Cancelled"
                 task["progress_note"] = reason or "Cancelled because shelter request changed mid-route."
                 task["updated_at"] = now

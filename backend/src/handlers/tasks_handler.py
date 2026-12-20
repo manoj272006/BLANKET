@@ -227,6 +227,10 @@ def handle_update_task_status(task_id: str, event: Dict[str, Any], user: Dict[st
     if new_status not in TASK_TRANSITIONS.get(current_status, set()):
         raise ConflictError(f"Cannot transition task from '{current_status}' to '{new_status}'.")
 
+    # Prevent cancelling a linked delivery task directly (leaves reserved stock stranded)
+    if new_status == "Cancelled" and task.get("delivery_id"):
+        raise ConflictError("Cancel linked deliveries via the Deliveries endpoint so reserved stock is returned atomically.")
+
     now = utc_now_iso()
     extra: Dict[str, Any] = {}
     if note:

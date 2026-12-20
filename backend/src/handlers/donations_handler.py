@@ -161,7 +161,7 @@ def handle_update_donation_status(
     store: Any,
     origin: str | None = None,
 ) -> Dict[str, Any]:
-    require_role(user, {ROLE_ADMIN, ROLE_VOLUNTEER})
+    require_role(user, {ROLE_ADMIN})
     validate_safe_id(donation_id, "donation ID")
     body = parse_json_body(event)
     new_status = require_enum(body, "status", DONATION_STATUSES)
@@ -175,10 +175,6 @@ def handle_update_donation_status(
     if new_status == current_status:
         return ok(_attach_signed_urls(donation), origin=origin)
 
-    # Volunteers may only transition Assigned/Collected pickup statuses
-    if user["role"] == ROLE_VOLUNTEER and new_status not in {"Collected", "In Inventory"}:
-        raise ForbiddenError("Volunteers can only confirm pickup collection.")
-
     allowed_next = DONATION_TRANSITIONS.get(current_status, set())
     if new_status not in allowed_next:
         raise ConflictError(f"Cannot change donation status from '{current_status}' to '{new_status}'.")
@@ -189,6 +185,8 @@ def handle_update_donation_status(
 
     # When moving into Inventory, use atomic transaction across Donations + Inventory + ActivityLogs
     if new_status == "In Inventory":
+        if donation.get("inventory_id"):
+            raise ConflictError("This donation has already been received into inventory. Use delivery cancellation to return allocated stock.")
         hub_location = optional_str(body, "warehouse_location", max_len=160, default="Central Winter Hub")
         existing_inv = next(
             (

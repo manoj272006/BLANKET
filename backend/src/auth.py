@@ -172,29 +172,20 @@ def require_auth(event: Dict[str, Any], store: Any) -> Dict[str, Any]:
     groups = _groups_from_claims(claims)
 
     # Canonical role resolution:
-    # 1. Prefer Cognito ADMIN group if present.
-    # 2. Otherwise use server-side DynamoDB user record role.
-    # 3. Fallback to verified Cognito group (never client body!).
-    if ROLE_ADMIN in groups:
-        resolved_role = ROLE_ADMIN
-    elif profile and profile.get("role") in ALL_ROLES:
+    # 1. If a server-side DynamoDB user record exists, its stored role is authoritative
+    #    (so demoting an ADMIN immediately revokes access even on older tokens).
+    # 2. Otherwise fall back to verified Cognito groups (never client body!).
+    if profile and profile.get("role") in ALL_ROLES:
         resolved_role = profile["role"]
+    elif ROLE_ADMIN in groups:
+        resolved_role = ROLE_ADMIN
     else:
         non_admin_groups = [g for g in groups if g in ALL_ROLES and g != ROLE_ADMIN]
         resolved_role = non_admin_groups[0] if non_admin_groups else ROLE_DONOR
 
     if not profile:
-        # First request after Cognito signup outside /auth/register
-        email = str(claims.get("email") or "").lower()
-        name = str(claims.get("name") or email.split("@")[0] or "User")
-        if email:
-            existing_by_email = store.get_user_by_email(email)
-            if existing_by_email:
-                profile = existing_by_email
-                user_id = profile["user_id"]
-                resolved_role = profile.get("role", resolved_role)
-        if not profile:
-            raise UnauthorizedError("User profile not found. Please complete registration.")
+        # Strict subject binding: never adopt another account by mutable email claim.
+        raise UnauthorizedError("User profile not found. Please complete registration.")
 
     if profile.get("status") == "Disabled":
         raise ForbiddenError("Your account has been disabled by an administrator.")
