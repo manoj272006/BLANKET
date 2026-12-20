@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  body {
+    background-color: #faf5ec;
+    color: #1a241e;
+  }
+
+  h1, h2, h3 {
+    letter-spacing: -0.02em;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-forest-700 px-5 py-2.5 text-sm font-semibold text-white shadow-soft transition-all duration-150 hover:bg-forest-800 focus:outline-none focus:ring-2 focus:ring-forest-500/40 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-accent {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-ember-500 px-5 py-2.5 text-sm font-semibold text-white shadow-soft transition-all duration-150 hover:bg-ember-600 focus:outline-none focus:ring-2 focus:ring-ember-400/50 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-cream-300 bg-white px-5 py-2.5 text-sm font-semibold text-ink-900 shadow-sm transition-all duration-150 hover:border-forest-200 hover:bg-forest-50 focus:outline-none focus:ring-2 focus:ring-forest-500/20 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white transition-all duration-150 hover:bg-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500/30 disabled:opacity-60;
+  }
+
+  .card {
+    @apply rounded-2xl border border-cream-300/80 bg-white shadow-soft;
+  }
+
+  .input-field {
+    @apply w-full rounded-xl border border-cream-300 bg-white px-3.5 py-2.5 text-sm text-ink-900 placeholder:text-ink-400 transition focus:border-forest-500 focus:outline-none focus:ring-2 focus:ring-forest-500/15 disabled:bg-cream-100 disabled:text-ink-500;
+  }
+}

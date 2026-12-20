@@ -1,0 +1,3 @@
+# BlanketRun Backend Runtime Dependencies
+# Single source of truth lives in src/requirements.txt (inside SAM CodeUri).
+-r src/requirements.txt

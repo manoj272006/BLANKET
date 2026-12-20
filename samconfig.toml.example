@@ -1,0 +1,21 @@
+# AWS SAM Configuration Example — BlanketRun (AWS Winter Hacks 2026)
+# Copy this file to samconfig.toml and adjust values before deploying.
+# Do NOT commit samconfig.toml with sensitive parameters.
+
+version = 0.1
+
+[default.global.parameters]
+stack_name = "blanketrun-dev"
+region = "ap-south-1"
+
+[default.build.parameters]
+cached = true
+parallel = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+fail_on_empty_changeset = false
+parameter_overrides = "Environment=dev AllowedOrigin=http://localhost:5173"
+tags = "Project=BlanketRun Team=CodeTitans Event=AWSWinterHacks2026"

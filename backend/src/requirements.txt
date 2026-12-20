@@ -1,0 +1,4 @@
+# BlanketRun Backend Runtime Dependencies
+# Placed inside CodeUri (backend/src/) so `sam build` packages them into Lambda.
+# AWS Lambda Python 3.12 includes boto3/botocore in the runtime.
+PyJWT[crypto]>=2.8.0

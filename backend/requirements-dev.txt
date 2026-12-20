@@ -1,0 +1,4 @@
+# BlanketRun Backend Development & Test Dependencies
+boto3>=1.35.0
+pytest>=8.0.0
+PyJWT>=2.8.0

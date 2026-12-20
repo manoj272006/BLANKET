@@ -1,0 +1,682 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  BlanketRun - Winter Aid Coordinator (AWS Winter Hacks 2026 | Team CODE TITANS).
+  Serverless REST API, Cognito Auth, DynamoDB (8 tables), S3 private uploads,
+  least-privilege IAM, and CloudWatch monitoring.
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+    Description: Deployment environment name.
+  AllowedOrigin:
+    Type: String
+    Default: http://localhost:5173
+    Description: Allowed CORS origin for API Gateway and S3 (set to Amplify URL in production).
+  EnablePITR:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Enable DynamoDB Point-In-Time Recovery (disable in dev to minimize cost).
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues: [7, 14, 30, 60, 90]
+    Description: CloudWatch Logs retention period in days.
+
+Conditions:
+  UsePITR: !Equals [!Ref EnablePITR, 'true']
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [x86_64]
+    Timeout: 20
+    MemorySize: 256
+    Tracing: PassThrough
+    Environment:
+      Variables:
+        ENVIRONMENT: !Ref Environment
+        ALLOWED_ORIGIN: !Ref AllowedOrigin
+        USERS_TABLE: !Ref UsersTable
+        DONATIONS_TABLE: !Ref DonationsTable
+        SHELTERS_TABLE: !Ref SheltersTable
+        SUPPLY_REQUESTS_TABLE: !Ref SupplyRequestsTable
+        INVENTORY_TABLE: !Ref InventoryTable
+        VOLUNTEER_TASKS_TABLE: !Ref VolunteerTasksTable
+        DELIVERIES_TABLE: !Ref DeliveriesTable
+        ACTIVITY_LOGS_TABLE: !Ref ActivityLogsTable
+        UPLOADS_BUCKET: !Ref UploadsBucket
+        COGNITO_USER_POOL_ID: !Ref BlanketRunUserPool
+        COGNITO_CLIENT_ID: !Ref BlanketRunUserPoolClient
+        LOCAL_DEV_MODE: 'false'
+
+Resources:
+  # =========================================================================
+  # 1. AMAZON COGNITO (Authentication & Identity)
+  # =========================================================================
+  BlanketRunUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub blanketrun-users-${Environment}
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      MfaConfiguration: 'OFF'
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          TemporaryPasswordValidityDays: 7
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Required: true
+          Mutable: true
+        - Name: name
+          AttributeDataType: String
+          Required: true
+          Mutable: true
+        - Name: role
+          AttributeDataType: String
+          Required: false
+          Mutable: false
+      UserPoolTags:
+        Project: BlanketRun
+        Environment: !Ref Environment
+
+  BlanketRunUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub blanketrun-web-${Environment}
+      UserPoolId: !Ref BlanketRunUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 1
+      IdTokenValidity: 1
+      RefreshTokenValidity: 7
+      TokenValidityUnits:
+        AccessToken: hours
+        IdToken: hours
+        RefreshToken: days
+
+  DonorGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: DONOR
+      Description: BlanketRun Donors
+      UserPoolId: !Ref BlanketRunUserPool
+      Precedence: 30
+
+  VolunteerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: VOLUNTEER
+      Description: BlanketRun Volunteers
+      UserPoolId: !Ref BlanketRunUserPool
+      Precedence: 20
+
+  ShelterGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: SHELTER
+      Description: BlanketRun Partner Shelters
+      UserPoolId: !Ref BlanketRunUserPool
+      Precedence: 25
+
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: ADMIN
+      Description: BlanketRun Administrators and Coordinators
+      UserPoolId: !Ref BlanketRunUserPool
+      Precedence: 1
+
+  # =========================================================================
+  # 2. AMAZON DYNAMODB (8 Tables, On-Demand Billing, Least Idle Cost)
+  # =========================================================================
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub blanketrun-users-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePITR, true, false]
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: email
+          AttributeType: S
+        - AttributeName: role
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: EmailIndex
+          KeySchema:
+            - AttributeName: email
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: RoleIndex
+          KeySchema:
+            - AttributeName: role
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  DonationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub blanketrun-donations-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePITR, true, false]
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: donation_id
+          AttributeType: S
+        - AttributeName: donor_id
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: donation_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: DonorIndex
+          KeySchema:
+            - AttributeName: donor_id
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: StatusIndex
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  SheltersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub blanketrun-shelters-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePITR, true, false]
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: shelter_id
+          AttributeType: S
+        - AttributeName: owner_id
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: shelter_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: OwnerIndex
+          KeySchema:
+            - AttributeName: owner_id
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  SupplyRequestsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub blanketrun-supply-requests-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePITR, true, false]
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: request_id
+          AttributeType: S
+        - AttributeName: shelter_id
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: request_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: ShelterIndex
+          KeySchema:
+            - AttributeName: shelter_id
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: StatusIndex
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  InventoryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub blanketrun-inventory-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePITR, true, false]
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: inventory_id
+          AttributeType: S
+        - AttributeName: category
+          AttributeType: S
+        - AttributeName: updated_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: inventory_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: CategoryIndex
+          KeySchema:
+            - AttributeName: category
+              KeyType: HASH
+            - AttributeName: updated_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  VolunteerTasksTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub blanketrun-volunteer-tasks-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePITR, true, false]
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: task_id
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: assigned_volunteer_id
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: task_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: StatusIndex
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: VolunteerIndex
+          KeySchema:
+            - AttributeName: assigned_volunteer_id
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  DeliveriesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub blanketrun-deliveries-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePITR, true, false]
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: delivery_id
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: shelter_id
+          AttributeType: S
+        - AttributeName: volunteer_id
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: delivery_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: StatusIndex
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: ShelterIndex
+          KeySchema:
+            - AttributeName: shelter_id
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: VolunteerIndex
+          KeySchema:
+            - AttributeName: volunteer_id
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  ActivityLogsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub blanketrun-activity-logs-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePITR, true, false]
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: log_id
+          AttributeType: S
+        - AttributeName: log_partition
+          AttributeType: S
+        - AttributeName: entity_type
+          AttributeType: S
+        - AttributeName: actor_id
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: log_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: TimelineIndex
+          KeySchema:
+            - AttributeName: log_partition
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: EntityIndex
+          KeySchema:
+            - AttributeName: entity_type
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: ActorIndex
+          KeySchema:
+            - AttributeName: actor_id
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  # =========================================================================
+  # 3. AMAZON S3 (Private Bucket for Donation Images)
+  # =========================================================================
+  UploadsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub blanketrun-uploads-${Environment}-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders: ['Content-Type', 'x-amz-meta-*']
+            AllowedMethods: [GET, PUT, HEAD]
+            AllowedOrigins: [!Ref AllowedOrigin]
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipart
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 3
+
+  UploadsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref UploadsBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: EnforceTLSOnly
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt UploadsBucket.Arn
+              - !Sub '${UploadsBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  # =========================================================================
+  # 4. AMAZON API GATEWAY (REST API + Cognito Authorizer)
+  # =========================================================================
+  BlanketRunApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub blanketrun-api-${Environment}
+      StageName: !Ref Environment
+      Cors:
+        AllowMethods: "'GET,POST,PATCH,PUT,DELETE,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization,X-Amz-Date,X-Api-Key,X-Amz-Security-Token'"
+        AllowOrigin: !Sub "'${AllowedOrigin}'"
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          ThrottlingRateLimit: 50
+          ThrottlingBurstLimit: 100
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        AddDefaultAuthorizerToCorsPreflight: false
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !GetAtt BlanketRunUserPool.Arn
+      GatewayResponses:
+        DEFAULT_4XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Sub "'${AllowedOrigin}'"
+              Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+        DEFAULT_5XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Sub "'${AllowedOrigin}'"
+              Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+
+  # =========================================================================
+  # 5. AWS LAMBDA (Modular Serverless Backend + Least-Privilege IAM)
+  # =========================================================================
+  BlanketRunApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub blanketrun-api-${Environment}
+      CodeUri: backend/src/
+      Handler: app.lambda_handler
+      Description: BlanketRun REST API Lambda router
+      Policies:
+        - Statement:
+            - Sid: DynamoDBTableAccess
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+                - dynamodb:Query
+                - dynamodb:Scan
+                - dynamodb:BatchGetItem
+                - dynamodb:ConditionCheckItem
+              Resource:
+                - !GetAtt UsersTable.Arn
+                - !Sub '${UsersTable.Arn}/index/*'
+                - !GetAtt DonationsTable.Arn
+                - !Sub '${DonationsTable.Arn}/index/*'
+                - !GetAtt SheltersTable.Arn
+                - !Sub '${SheltersTable.Arn}/index/*'
+                - !GetAtt SupplyRequestsTable.Arn
+                - !Sub '${SupplyRequestsTable.Arn}/index/*'
+                - !GetAtt InventoryTable.Arn
+                - !Sub '${InventoryTable.Arn}/index/*'
+                - !GetAtt VolunteerTasksTable.Arn
+                - !Sub '${VolunteerTasksTable.Arn}/index/*'
+                - !GetAtt DeliveriesTable.Arn
+                - !Sub '${DeliveriesTable.Arn}/index/*'
+                - !GetAtt ActivityLogsTable.Arn
+                - !Sub '${ActivityLogsTable.Arn}/index/*'
+            - Sid: S3DonationUploads
+              Effect: Allow
+              Action:
+                - s3:PutObject
+                - s3:GetObject
+              Resource:
+                - !Sub '${UploadsBucket.Arn}/donations/*'
+                - !Sub '${UploadsBucket.Arn}/proofs/*'
+            - Sid: CognitoUserManagement
+              Effect: Allow
+              Action:
+                - cognito-idp:SignUp
+                - cognito-idp:AdminConfirmSignUp
+                - cognito-idp:InitiateAuth
+                - cognito-idp:AdminAddUserToGroup
+                - cognito-idp:AdminRemoveUserFromGroup
+                - cognito-idp:AdminListGroupsForUser
+                - cognito-idp:AdminGetUser
+              Resource: !GetAtt BlanketRunUserPool.Arn
+      Events:
+        # Public routes (no Cognito authorizer)
+        HealthCheck:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BlanketRunApi
+            Path: /health
+            Method: GET
+            Auth:
+              Authorizer: NONE
+        PublicStats:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BlanketRunApi
+            Path: /public/stats
+            Method: GET
+            Auth:
+              Authorizer: NONE
+        AuthRegister:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BlanketRunApi
+            Path: /auth/register
+            Method: POST
+            Auth:
+              Authorizer: NONE
+        AuthLogin:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BlanketRunApi
+            Path: /auth/login
+            Method: POST
+            Auth:
+              Authorizer: NONE
+        # Protected catch-all proxy routes (Cognito authorizer enforced by API GW + Lambda RBAC)
+        ProtectedRoot:
+          Type: Api
+          Properties:
+            RestApiId: !Ref BlanketRunApi
+            Path: /{proxy+}
+            Method: ANY
+
+  ApiFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${BlanketRunApiFunction}'
+      RetentionInDays: !Ref LogRetentionDays
+
+  ApiFunctionErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub blanketrun-api-errors-${Environment}
+      AlarmDescription: Alert when BlanketRun API Lambda reports errors.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref BlanketRunApiFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  ApiUrl:
+    Description: API Gateway base URL
+    Value: !Sub 'https://${BlanketRunApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}'
+  UserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref BlanketRunUserPool
+  UserPoolClientId:
+    Description: Cognito User Pool Web Client ID
+    Value: !Ref BlanketRunUserPoolClient
+  UploadsBucketName:
+    Description: Private S3 bucket for donation images
+    Value: !Ref UploadsBucket
+  Region:
+    Description: Deployed AWS Region
+    Value: !Ref AWS::Region
