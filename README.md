@@ -154,4 +154,3 @@ npm.cmd --prefix frontend run build
 - [Architecture & Data Model](docs/architecture.md)
 - [REST API Reference](docs/api-reference.md)
 - [AWS Deployment Guide](docs/deployment-guide.md)
-- [3-Minute Demo Script & Video Plan](docs/demo-script.md)
