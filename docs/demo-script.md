@@ -1,16 +1,63 @@
-# BlanketRun — 3-Minute Demo Script & Video Plan
+# BlanketRun — 2:50 Demo Video Recording Guide (Easy Multi-Clip Plan)
 
 **Team:** CODE TITANS · **Event:** AWS Winter Hacks 2026  
-**Tagline:** *Every Blanket Counts. Every Delivery Matters.*
+**Live App:** https://main.d3ckeip4v3hmf6.amplifyapp.com  
+**Rule 04 Reminder:** Video MUST be **under 3:00** (aim for **2:45–2:52**), uploaded to YouTube as **Public** or **Unlisted**, verified in an **incognito/signed-out browser**, and **MUST show AWS Console live on screen**.
 
-## Scene-by-Scene Plan (3:00 Total)
+---
 
-| Time | Scene | Screen & Action | Key Talking Point |
-|---|---|---|---|
-| **0:00–0:25** | Hook & Landing | Show Landing Page (`Warmth Should Reach Everyone.`) + live snapshot | Manual relief drives lose blankets to chat groups & spreadsheets. BlanketRun connects donors, volunteers, shelters, and coordinators on AWS. |
-| **0:25–0:55** | Donor Flow | Sign in as Donor → Submit **25 Blankets (New)** → Track Timeline | Private S3 presigned photo uploads & end-to-end status tracking protect donor addresses via server-side RBAC. |
-| **0:55–1:30** | Coordinator Approval & Inventory | Sign in as Admin → Approve donation → **Add to Stock** | One click moves verified donations atomically into DynamoDB inventory and writes an immutable audit log entry. |
-| **1:30–2:00** | Shelter Request & Atomic Allocation | Show Shelter Request → Admin clicks **Allocate Stock** | DynamoDB `TransactWriteItems` deducts stock, updates request progress, schedules a Delivery, and opens a Volunteer Task simultaneously—impossible to over-allocate! |
-| **2:00–2:30** | Volunteer Claim & Delivery | Sign in as Volunteer → **Claim Task** → `In Progress` → `Delivered` | Conditional writes prevent two volunteers from double-claiming the same run (HTTP `409 Conflict` if raced). |
-| **2:30–2:50** | Shelter Confirmation & Analytics | Shelter clicks **Confirm Receipt** → Admin opens Analytics & Activity Logs | Confirming receipt closes the inventory loop (`allocated` → `delivered`), updating live Recharts dashboards & audit trail. |
-| **2:50–3:00** | Architecture & Close | Show SAM template / Mermaid diagram | Fully serverless AWS architecture (Cognito, API GW, Lambda, DynamoDB, S3, Amplify, CloudWatch) built with free-tier efficiency. |
+## Before You Hit Record (5-Minute Prep)
+
+1. **Stay signed in across 4 separate Chrome profiles/windows** so you NEVER waste time logging in/out:
+   - **Window 1:** Donor (`Create Donation` ready)
+   - **Window 2:** Admin (`Donations`, `Inventory`, `Shelter Requests`, `Deliveries`, `Analytics` pinned as tabs)
+   - **Window 3:** Volunteer (`Available Tasks` open)
+   - **Window 4:** Shelter (`My Requests` / `Request Details` open)
+   - **Window 5 (AWS Console tabs, `ap-south-1`):**
+     1. AWS Amplify (`blanketrun-frontend` / `d3ckeip4v3hmf6`)
+     2. DynamoDB → Tables (`blanketrun-*`)
+     3. CloudWatch → Log groups → `/aws/lambda/blanketrun-api-dev`
+     4. S3 → `blanketrun-uploads-dev-976725466084` (`donations/` & `proofs/`)
+     5. Cognito → User Pools (`ap-south-1_W5GwVkj1i`)
+2. **Safety check:** Never show IAM access keys, passwords, or `.env` files on screen.
+3. **Easiest recording method:** Record **4 short clips** (40s each) using **Windows `Win + G` (Xbox Game Bar)** or **OBS Studio**, then stitch them together in **Microsoft Clipchamp** (built into Windows 11).
+
+---
+
+## Exact Shot List (Target: 2:48 Total)
+
+### Clip 1 — Problem, Live Site & Donor Camera-GPS Proof (`0:00 – 0:42`)
+- **0:00–0:12** — **Landing Page** (`https://main.d3ckeip4v3hmf6.amplifyapp.com`)
+  - *Say:* "Hi, we're Team Code Titans with BlanketRun — a serverless winter aid coordinator on AWS that replaces messy spreadsheets with verified, concurrency-safe blanket deliveries."
+- **0:12–0:42** — **Window 1 (Donor → Create Donation)**
+  - *Click:* Open live camera → show **GPS Locked** badge → click **Capture Photo** (point out watermarked timestamp + GPS coords) → click **Submit Donation**.
+  - *Say:* "Donors can't upload old gallery photos. Every donation requires a live camera capture with mandatory GPS coordinates stamped permanently onto the image and enforced server-side before saving to private S3."
+
+### Clip 2 — Coordinator Review, Multi-Hub Stock & Atomic Allocation (`0:42 – 1:25`)
+- **0:42–1:00** — **Window 2 (Admin → Donations → Review)**
+  - *Click:* Open **Review** → show uploaded photo + **GPS-Verified · Map** badge → click **Approve Donation** → choose **Collection Hub** (`Anna Nagar Drop Point`) → click **Add to Stock**.
+  - *Say:* "Coordinators verify the GPS-tagged photo right in the review modal, approve it, and ingest it atomically into a specific collection hub."
+- **1:00–1:25** — **Admin → Shelter Requests → Allocate Stock**
+  - *Click:* Show `Critical`/`High` urgency sorting → click **Allocate Stock** → pick the hub batch → confirm.
+  - *Say:* "Requests sort by urgency. Allocating runs a DynamoDB transaction that deducts hub stock, updates request progress, schedules a delivery, and creates a volunteer task simultaneously — impossible to over-allocate."
+
+### Clip 3 — Volunteer Claim Race (`409`), Mid-Route Cancel & Delivery Proof (`1:25 – 2:10`)
+- **1:25–1:40** — **Window 3 (Volunteer → Available Tasks)**
+  - *Click:* Claim the task (optional: show a quick second volunteer tab receiving `409 Conflict` / "Task no longer available"!).
+  - *Say:* "DynamoDB conditional writes ensure two volunteers can never claim the same pickup or delivery — a racing claim gets a clean 409 Conflict."
+- **1:40–1:53** — **Mid-Route Return (Admin/Shelter → Cancel & Return Stock)** *(quick show!)*
+  - *Click:* Briefly show the **Cancel** button on an in-flight delivery (or **Adjust Need** on Shelter Request Details).
+  - *Say:* "If a shelter's needs change mid-route, cancelling atomically returns stock to the originating hub, cancels the volunteer task, and reverts the request and donation statuses."
+- **1:53–2:10** — **Volunteer → Task Details → Mark as Delivered**
+  - *Click:* Capture live **Delivery Proof** photo (GPS stamped) → click **Mark as Delivered**.
+  - *Say:* "Volunteers can't mark a pickup Collected or a delivery Delivered without a fresh GPS-tagged camera photo."
+
+### Clip 4 — Gratitude Loop, Impact Certificate & Live AWS Proof (`2:10 – 2:48`)
+- **2:10–2:25** — **Window 4 (Shelter → Request Details)** → click **Confirm Received** → type *"Thank you for the warm blankets!"* → **Send Thanks**.
+  - *Say:* "Shelters inspect the delivery proof, confirm receipt, and send a thank-you note directly to the donor."
+- **2:25–2:37** — **Window 1 (Donor → Notification Bell → Donation Details → Impact Certificate)**
+  - *Click:* Show unread bell badge → open **Impact & Verified Proof** (shelter name/city + GPS Map links) → click **Impact Certificate**.
+  - *Say:* "Donors get notified, see verified proof photos and GPS pins, and can download a PNG or PDF Impact Certificate."
+- **2:37–2:48** — **Window 5 (AWS Console rapid montage — ~2s per tab)**
+  - Quickly flip through: **Amplify** → **DynamoDB tables** → **S3 (`donations/` & `proofs/`)** → **CloudWatch JSON logs (`/aws/lambda/blanketrun-api-dev`)** → **Cognito User Pool**.
+  - *Say:* "Everything runs live on AWS `ap-south-1`: Amplify, API Gateway, Lambda, DynamoDB, Cognito, private S3, and CloudWatch — deployed via AWS SAM with free-tier efficiency. Thanks for watching!"
